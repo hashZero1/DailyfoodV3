@@ -19,15 +19,16 @@ that the verified data already contains; it never supplies a nutrient.
 
 ## Where we are
 
-| Phase / stage                          | Status                                                                                             |
-| -------------------------------------- | -------------------------------------------------------------------------------------------------- |
-| Phase 1: USDA + IFCT                   | Built. Seeds not yet run against live Supabase                                                     |
-| Phase 2: Open Food Facts               | Built. Not verified against live OFF data                                                          |
-| Phase 3: unit conversions              | Engine, schema and tests built (13 tests). **No weight rows seeded yet**: waiting on NIN annexures |
-| Stage 2: ingredient resolution         | Built and tested offline (resolver core, 12 tests). Golden set 60/61, held-out 16/25, 0 wrong      |
-| Stage 2b: common Indian names          | Schema, scoring, display order and enrichment script built. **Script not run live**                |
-| Spoonacular storage compliance         | **Open decision** (blocks Stage 3 design and the planned corpus)                                   |
-| Phases 4–8 (Firecrawl → live fallback) | Not started                                                                                        |
+| Phase / stage                          | Status                                                                                                                                 |
+| -------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Phase 1: USDA + IFCT                   | Built. Seeds not yet run against live Supabase                                                                                         |
+| Phase 2: Open Food Facts               | Built. Not verified against live OFF data                                                                                              |
+| Phase 3: unit conversions              | Engine and tests built. **40 NIN Annexure II weight rows seeded** (raw foods); cooked foods and roti still missing                     |
+| Stage 2: ingredient resolution         | Built and tested offline (resolver core, 12 tests). Golden set 60/61, held-out 16/25, 0 wrong                                          |
+| Stage 2b: common Indian names          | Schema, scoring, display order and enrichment script built. **Script not run live**                                                    |
+| Stage 3: recipe nutrition core         | Own-engine core and wrapper built and tested offline (7 tests). Not run live. Retention table and Spoonacular-backed version not built |
+| Spoonacular storage compliance         | **Open decision** (blocks Stage 3 design and the planned corpus)                                                                       |
+| Phases 4–8 (Firecrawl → live fallback) | Not started                                                                                                                            |
 
 Nothing in this subsystem has been verified against live services yet (the build sandbox could
 not reach Supabase, USDA, Open Food Facts or nin.res.in). **Stage 0 is therefore the next real
@@ -52,7 +53,7 @@ measured", never zero. This is the only shape the rest of the app sees.
 | ----------------------------- | ------------------------------------------------------------------------------------------------------------------- | --------------- |
 | `ingredients`                 | Raw commodities, USDA + IFCT. Also holds `food_group`, `aliases`, `scientific_name`, `common_name`, `also_known_as` | 1               |
 | `branded_products`            | Packaged items, Open Food Facts India first, Firecrawl-scraped labels for gaps                                      | 2               |
-| `unit_definitions`            | What a unit is (katori = 225 ml, roti is a count unit), each with a basis and source                                | reference       |
+| `unit_definitions`            | What a unit is (katori = 200 ml NIN medium, roti is a count unit), each with a basis and source                     | reference       |
 | `unit_conversions`            | Grams per unit, or a density, per ingredient or IFCT food group and state (raw/cooked). Every row needs a source    | reference       |
 | `ingredient_name_suggestions` | User-proposed names for a food. Pending until approved; not yet used                                                | n/a             |
 | `yield_factors`               | Raw→cooked ratios, per-nutrient retention, and an explicit oil-uptake assumption (not built)                        | reference       |
@@ -98,10 +99,7 @@ the `USER_AGENT` before shipping.
 `lib/unit-conversions-core.ts` (pure, tested) and `lib/unit-conversions.ts` (Supabase loader).
 Lookup order: ingredient row, then IFCT food-group row, then density × unit volume. State
 (raw/cooked) must be supplied when rules differ, otherwise `state_required`; it never guesses.
-Results report their `basis` (published, user-defined, derived, assumed). Katori is 225 ml (the
-owner's 200–250 ml midpoint). **No weight is seeded without a citable source**; the target is
-ICMR-NIN _Dietary Guidelines for Indians 2024_, Annexures I–II (image-based PDF, needs the pages
-supplied). Pending: a sourced piece weight for "1 egg".
+Results report their `basis` (published, user-defined, derived, assumed). Katori is 200 ml, the NIN medium katori (Annexure I, p.111, published); the other NIN sizes (360, 155, 115 ml) are separate units. Spoons follow NIN (tbsp 15, tsp 5). **No weight is seeded without a citable source.** 40 rows are derived from ICMR-NIN _Dietary Guidelines for Indians 2024_, Annexure II (raw weight ÷ household fraction; whole egg = 40 g). Pending: cooked-food weights, roti, and ghee per tablespoon, which Annexure II does not contain.
 
 ### Stage 2: Ingredient resolution (built, offline-verified)
 
@@ -124,7 +122,9 @@ grounding, writes `data/common-names.json` for review, and saves rows as AI-sugg
 unreviewed; reviewed or user names are never overwritten. User-suggested names come with the UI
 later, via `ingredient_name_suggestions`.
 
-### Stage 3 (old Phase 5): `resolveRecipeNutrition()` (not started)
+### Stage 3 (old Phase 5): `resolveRecipeNutrition()` (core built, rest pending)
+
+**Built:** `lib/recipe-nutrition-core.ts` and `lib/recipe-nutrition.ts` with the `{ value, tier, sources, coverage }` shape, null-aware sums, gram-weighted coverage and visible assumptions. **Found along the way:** the IFCT package stores 0 kcal for all 14 oils and fats; now stored as null (decision open: derive from fat, labelled).
 
 Given resolved ingredients and grams, sum per nutrient with null-aware math and return
 `{ value, tier, sources, coverage }` per nutrient. Reframed from the earlier plan:
@@ -161,15 +161,15 @@ on a miss, then embed and store.
 
 Do not start the next stage until the current one's check passes.
 
-| Stage                         | Exit check                                                                                             | State                            |
-| ----------------------------- | ------------------------------------------------------------------------------------------------------ | -------------------------------- |
-| 0: stabilize (live)           | Seeds idempotent on re-run; 10 USDA rows and 5 real Indian barcodes sane; Spoonacular question settled | **Next. Not started**            |
-| 1: unit conversions           | "1 katori cooked rice", "2 roti", "1 tbsp ghee" convert with a cited source                            | Engine done, **data pending**    |
-| 2 / 2b: resolution and names  | Measured resolution rate on the golden set, failures listed                                            | Done offline; names not run live |
-| 3: `resolveRecipeNutrition()` | Macro error within a pre-chosen threshold                                                              | Blocked on Spoonacular decision  |
-| 4: badges                     | No computed number shown unlabelled                                                                    | Not started                      |
-| 5: corpus and search          | Retrieval check set passes                                                                             | Not started                      |
-| 6: scraping and growth        | Moderation and spend caps in place                                                                     | Not started                      |
+| Stage                         | Exit check                                                                                             | State                                             |
+| ----------------------------- | ------------------------------------------------------------------------------------------------------ | ------------------------------------------------- |
+| 0: stabilize (live)           | Seeds idempotent on re-run; 10 USDA rows and 5 real Indian barcodes sane; Spoonacular question settled | **Next. Not started**                             |
+| 1: unit conversions           | "1 katori cooked rice", "2 roti", "1 tbsp ghee" convert with a cited source                            | Raw foods done; **cooked/roti/ghee tbsp missing** |
+| 2 / 2b: resolution and names  | Measured resolution rate on the golden set, failures listed                                            | Done offline; names not run live                  |
+| 3: `resolveRecipeNutrition()` | Macro error within a pre-chosen threshold                                                              | Blocked on Spoonacular decision                   |
+| 4: badges                     | No computed number shown unlabelled                                                                    | Not started                                       |
+| 5: corpus and search          | Retrieval check set passes                                                                             | Not started                                       |
+| 6: scraping and growth        | Moderation and spend caps in place                                                                     | Not started                                       |
 
 **Independent tracks:** production readiness (RLS verification, error boundaries, Auth0 prod
 config, Spoonacular quota handling, deployment, SEO/accessibility); voice cooking assistant (P2).
@@ -182,7 +182,7 @@ config, Spoonacular quota handling, deployment, SEO/accessibility); voice cookin
 
 1. **Spoonacular vs this system for nutrition:** override with this system when a confident match exists, fall back to Spoonacular's number (tier 4) otherwise.
 2. **Region handling:** moot, IFCT has no regions. The standard error could later flag high-variance nutrients as "varies regionally"; no region picker.
-3. **Katori size:** 225 ml.
+3. **Katori size:** 200 ml, NIN medium katori (published), replacing the earlier 225 ml midpoint. Revert is one value in the seed file.
 4. **Names:** most common Indian name first, then "also known as", then the official English name. Users can suggest names later.
 5. **Defaults:** whole egg for "egg", cow milk for "milk" (with a note), plus the rice/onion/tomato picks above.
 
@@ -192,7 +192,7 @@ config, Spoonacular quota handling, deployment, SEO/accessibility); voice cookin
 2. **Is the `meal_plan_entries` nutrition snapshot covered by your Spoonacular terms?** Either draft the permission email or change the snapshot code to store IDs only.
 3. **Ship a Spoonacular-backed `resolveRecipeNutrition()` first** (faster, tier 4) or wait for the own engine before AI recipe modification?
 4. **Gemini tie-break** for ambiguous lines: build it or not?
-5. **NIN Annexure I and II pages**, to seed real weights.
+5. **A source for cooked-food and roti weights** (Annexure II covers raw foods only). Options: IFCT/NIN recipe tables, or your own weighed values marked `user-defined`.
 
 ---
 
