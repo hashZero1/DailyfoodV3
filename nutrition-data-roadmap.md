@@ -26,7 +26,7 @@ that the verified data already contains; it never supplies a nutrient.
 | Phase 3: unit conversions              | Engine and tests built. **40 NIN Annexure II weight rows seeded** (raw foods); cooked foods and roti still missing                     |
 | Stage 2: ingredient resolution         | Built and tested offline (resolver core, 12 tests). Golden set 60/61, held-out 16/25, 0 wrong                                          |
 | Stage 2b: common Indian names          | Schema, scoring, display order and enrichment script built. **Script not run live**                                                    |
-| Stage 3: recipe nutrition core         | Own-engine core and wrapper built and tested offline (7 tests). Not run live. Retention table and Spoonacular-backed version not built |
+| Stage 3: recipe nutrition core         | Own-engine core and wrapper built and tested offline (6 tests). Not run live. Retention table and Spoonacular-backed version not built |
 | Spoonacular storage compliance         | **Open decision** (blocks Stage 3 design and the planned corpus)                                                                       |
 | Phases 4–8 (Firecrawl → live fallback) | Not started                                                                                                                            |
 
